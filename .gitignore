@@ -1,0 +1,43 @@
+# ===== Credenciales y variables de entorno =====
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+config.local.php
+
+# ===== Dependencias (se instalan con Composer) =====
+/vendor/
+/node_modules/
+
+# ===== Datos locales de Docker / base de datos =====
+mysql_data/
+db_data/
+docker-compose.override.yml
+*.sql.gz
+*.dump
+*.sqlite
+# (db/init.sql SÍ se versiona: es el esquema, no datos)
+
+# ===== Archivos temporales y de log =====
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+tmp/
+cache/
+
+# ===== Sistema operativo / editores =====
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# ===== Paquetes comprimidos =====
+*.zip
+*.tar.gz
+
+# ===== Carpeta vacía heredada =====
+web/

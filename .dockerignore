@@ -1,0 +1,12 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+docker-compose.yml
+docker-compose.override.yml
+mysql_data
+vendor
+README.md
+db
+*.zip
