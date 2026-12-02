@@ -2,20 +2,64 @@
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception;
 
-// Cargar el autoloader de Composer
-require __DIR__ . '/vendor/autoload.php';
 require_once __DIR__ . '/config.php';
 
 header('Content-Type: application/json');
 
-// Obtener los datos enviados por JavaScript
-$input = json_decode(file_get_contents('php://input'), true);
+/**
+ * Envía el correo por la API HTTPS de Brevo (puerto 443).
+ * Sirve en Render gratis, que bloquea los puertos SMTP 25/465/587.
+ */
+function enviarPorBrevo(string $para, string $nombre, string $asunto, string $html, string $texto): array
+{
+    $apiKey = env('BREVO_API_KEY');
+    $from   = env('SMTP_FROM');
+    if (!$apiKey || !$from) {
+        return [false, 'Falta BREVO_API_KEY o SMTP_FROM en las variables de entorno.'];
+    }
 
-if (isset($input['email']) && isset($input['nombre']) && isset($input['telefono'])) {
+    $payload = json_encode([
+        'sender'      => ['name' => env('SMTP_FROM_NAME', 'Plataforma Escolar'), 'email' => $from],
+        'to'          => [['email' => $para, 'name' => $nombre]],
+        'subject'     => $asunto,
+        'htmlContent' => $html,
+        'textContent' => $texto,
+    ]);
+
+    $ch = curl_init('https://api.brevo.com/v3/smtp/email');
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_POSTFIELDS     => $payload,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 20,
+        CURLOPT_HTTPHEADER     => [
+            'accept: application/json',
+            'content-type: application/json',
+            'api-key: ' . $apiKey,
+        ],
+    ]);
+    $respuesta = curl_exec($ch);
+    $codigo    = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $errorCurl = curl_error($ch);
+    curl_close($ch);
+
+    if ($respuesta === false) {
+        return [false, 'No se pudo contactar a Brevo: ' . $errorCurl];
+    }
+    if ($codigo >= 200 && $codigo < 300) {
+        return [true, ''];
+    }
+    $detalle = json_decode($respuesta, true);
+    return [false, 'Brevo respondió ' . $codigo . ': ' . ($detalle['message'] ?? $respuesta)];
+}
+
+/** Envía el correo por SMTP clásico (PHPMailer). Útil en local o en un plan de pago. */
+function enviarPorSmtp(string $para, string $nombre, string $asunto, string $html, string $texto): array
+{
+    require_once __DIR__ . '/vendor/autoload.php';
+
     $mail = new PHPMailer(true);
-
     try {
-        // Configuración SMTP: todo viene del archivo .env
         $mail->isSMTP();
         $mail->Host       = env('SMTP_HOST', 'smtp.gmail.com');
         $mail->SMTPAuth   = true;
@@ -25,36 +69,58 @@ if (isset($input['email']) && isset($input['nombre']) && isset($input['telefono'
         $mail->Port       = (int) env('SMTP_PORT', 587);
         $mail->CharSet    = 'UTF-8';
 
-        // Remitente y Destinatario
         $mail->setFrom(env('SMTP_FROM', env('SMTP_USER')), env('SMTP_FROM_NAME', 'Plataforma Escolar'));
-        $mail->addAddress($input['email'], $input['nombre']);
+        $mail->addAddress($para, $nombre);
 
-        // Escapar datos del usuario antes de ponerlos en el HTML del correo
-        $nombre   = htmlspecialchars($input['nombre'], ENT_QUOTES, 'UTF-8');
-        $email    = htmlspecialchars($input['email'], ENT_QUOTES, 'UTF-8');
-        $telefono = htmlspecialchars($input['telefono'], ENT_QUOTES, 'UTF-8');
-
-        // Contenido del correo
         $mail->isHTML(true);
-        $mail->Subject = 'Datos de Registro - Plataforma Escolar';
-        $mail->Body    = "
-            <h2>¡Hola, {$nombre}!</h2>
-            <p>Tus datos han sido registrados exitosamente en nuestra plataforma:</p>
-            <ul>
-                <li><b>Correo:</b> {$email}</li>
-                <li><b>Teléfono:</b> {$telefono}</li>
-            </ul>
-            <p>¡Gracias por utilizar nuestro sistema!</p>
-        ";
-        $mail->AltBody = "Hola {$input['nombre']}, tus datos registrados son: Email: {$input['email']}, Teléfono: {$input['telefono']}";
-
+        $mail->Subject = $asunto;
+        $mail->Body    = $html;
+        $mail->AltBody = $texto;
         $mail->send();
-        echo json_encode(['success' => true, 'message' => '¡Correo enviado exitosamente al usuario!']);
-        
+        return [true, ''];
     } catch (Exception $e) {
-        echo json_encode(['success' => false, 'message' => "No se pudo enviar el correo. Error: {$mail->ErrorInfo}"]);
+        return [false, 'No se pudo enviar el correo. Error: ' . $mail->ErrorInfo];
     }
-} else {
-    echo json_encode(['success' => false, 'message' => 'Faltan datos requeridos.']);
 }
-?>
+
+$input = json_decode(file_get_contents('php://input'), true);
+
+if (!isset($input['email'], $input['nombre'], $input['telefono'])) {
+    echo json_encode(['success' => false, 'message' => 'Faltan datos requeridos.']);
+    exit;
+}
+if (!filter_var($input['email'], FILTER_VALIDATE_EMAIL)) {
+    echo json_encode(['success' => false, 'message' => 'El correo no es válido.']);
+    exit;
+}
+
+// Escapar datos del usuario antes de ponerlos en el HTML
+$nombre   = htmlspecialchars($input['nombre'], ENT_QUOTES, 'UTF-8');
+$email    = htmlspecialchars($input['email'], ENT_QUOTES, 'UTF-8');
+$telefono = htmlspecialchars($input['telefono'], ENT_QUOTES, 'UTF-8');
+
+$asunto = 'Datos de Registro - Plataforma Escolar';
+$html = "
+    <h2>¡Hola, {$nombre}!</h2>
+    <p>Tus datos han sido registrados exitosamente en nuestra plataforma:</p>
+    <ul>
+        <li><b>Correo:</b> {$email}</li>
+        <li><b>Teléfono:</b> {$telefono}</li>
+    </ul>
+    <p>¡Gracias por utilizar nuestro sistema!</p>
+";
+$texto = "Hola {$input['nombre']}, tus datos registrados son: Email: {$input['email']}, Teléfono: {$input['telefono']}";
+
+// MAIL_DRIVER=brevo (API por HTTPS) o smtp (por defecto)
+// Si no se define MAIL_DRIVER pero sí hay BREVO_API_KEY, se usa Brevo automáticamente.
+$driver = strtolower((string) env('MAIL_DRIVER', env('BREVO_API_KEY') ? 'brevo' : 'smtp'));
+[$ok, $error] = ($driver === 'brevo')
+    ? enviarPorBrevo($input['email'], $input['nombre'], $asunto, $html, $texto)
+    : enviarPorSmtp($input['email'], $input['nombre'], $asunto, $html, $texto);
+
+if ($ok) {
+    echo json_encode(['success' => true, 'message' => '¡Correo enviado exitosamente al usuario!']);
+} else {
+    error_log('Error de correo: ' . $error);
+    echo json_encode(['success' => false, 'message' => $error]);
+}
