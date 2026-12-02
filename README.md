@@ -79,6 +79,8 @@ Todas las credenciales viven en `.env`, que **no se sube a GitHub**. La plantill
 | `DB_PASS` | Contraseña de la BD (también es la del root de MySQL en Docker) | — |
 | `DB_SSL` | `true` para conexión cifrada (obligatorio en TiDB Cloud) | `false` |
 | `DB_SSL_CA` | Ruta al certificado CA (opcional) | `/etc/ssl/certs/ca-certificates.crt` |
+| `MAIL_DRIVER` | `smtp` (PHPMailer) o `brevo` (API HTTPS, para Render gratis) | `smtp` |
+| `BREVO_API_KEY` | Clave de API de Brevo (solo con `MAIL_DRIVER=brevo`) | — |
 | `SMTP_HOST` | Servidor SMTP | `smtp.gmail.com` |
 | `SMTP_PORT` | Puerto SMTP (STARTTLS) | `587` |
 | `SMTP_USER` | Cuenta que envía los correos | `tu_correo@gmail.com` |
@@ -112,6 +114,19 @@ SMTP_*=...
 ```
 
 Crea la tabla `usuarios` en TiDB ejecutando el contenido de `db/init.sql`.
+
+### Correo en Render (plan gratis)
+
+Render bloquea los puertos SMTP 25, 465 y 587 en los servicios gratuitos, por lo que Gmail por SMTP falla con `Network is unreachable`. Para enviar correos sin pagar, usa la API HTTPS de Brevo:
+
+```
+MAIL_DRIVER=brevo
+BREVO_API_KEY=<tu clave de API de Brevo>
+SMTP_FROM=<remitente verificado en Brevo>
+SMTP_FROM_NAME=Plataforma Escolar
+```
+
+En local (Docker) puedes seguir con `MAIL_DRIVER=smtp`.
 
 ## Control de versiones y seguridad
 
